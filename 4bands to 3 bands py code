@@ -1,0 +1,19 @@
+import rasterio
+
+input_raster = r"Z:\Deepak\Vlaams Brabant_Provincie\Datasets\Linter\Linter.tif"
+output_raster = r"Z:\Deepak\Linter_3bands.tif"
+
+with rasterio.open(input_raster) as src:
+    # Read first 3 bands
+    rgb = src.read([1, 2, 3])
+
+    # Copy metadata
+    profile = src.profile.copy()
+    profile.update(count=3)
+
+    # Write output
+    with rasterio.open(output_raster, "w", **profile) as dst:
+        dst.write(rgb)
+
+print("Done!")
+print(f"Output saved to: {output_raster}")
