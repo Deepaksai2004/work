@@ -1,0 +1,186 @@
+import os
+import shutil
+import numpy as np
+from PIL import Image
+
+# ============================================================
+# INPUT FOLDERS
+# ============================================================
+
+CHIPS_DIR = r"D:\Change Detection\naksha\chips"
+MASKS_DIR = r"D:\Change Detection\naksha\masks"
+
+# ============================================================
+# OUTPUT FOLDERS
+# ============================================================
+
+CHIPS_NEW_DIR = r"D:\Change Detection\naksha\chipsnew"
+MASKS_NEW_DIR = r"D:\Change Detection\naksha\masksnew"
+
+os.makedirs(CHIPS_NEW_DIR, exist_ok=True)
+os.makedirs(MASKS_NEW_DIR, exist_ok=True)
+
+
+# ============================================================
+# SUPPORTED IMAGE EXTENSIONS
+# ============================================================
+
+IMAGE_EXTENSIONS = {
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".tif",
+    ".tiff",
+    ".bmp"
+}
+
+
+# ============================================================
+# FUNCTION TO CHECK WHETHER MASK IS EMPTY
+# ============================================================
+
+def is_empty_mask(mask_path):
+    """
+    Returns True if the mask contains only background (0).
+    Returns False if at least one foreground/non-zero pixel exists.
+    """
+
+    try:
+        mask = Image.open(mask_path).convert("L")
+        mask_array = np.array(mask)
+
+        # Completely black = no foreground
+        if np.any(mask_array > 0):
+            return False
+
+        return True
+
+    except Exception as e:
+        print(f"Error reading mask: {mask_path}")
+        print(e)
+        return True
+
+
+# ============================================================
+# CREATE CHIP LOOKUP
+# ============================================================
+
+chip_files = {}
+
+for filename in os.listdir(CHIPS_DIR):
+
+    full_path = os.path.join(CHIPS_DIR, filename)
+
+    if not os.path.isfile(full_path):
+        continue
+
+    name, ext = os.path.splitext(filename)
+
+    if ext.lower() in IMAGE_EXTENSIONS:
+        chip_files[name.lower()] = filename
+
+
+# ============================================================
+# PROCESS MASKS
+# ============================================================
+
+total_masks = 0
+kept = 0
+removed = 0
+missing_chips = 0
+
+print("\n==========================================")
+print("       MASK CLEANING STARTED")
+print("==========================================\n")
+
+
+for mask_filename in os.listdir(MASKS_DIR):
+
+    mask_path = os.path.join(MASKS_DIR, mask_filename)
+
+    if not os.path.isfile(mask_path):
+        continue
+
+    mask_name, mask_ext = os.path.splitext(mask_filename)
+
+    if mask_ext.lower() not in IMAGE_EXTENSIONS:
+        continue
+
+    total_masks += 1
+
+    # --------------------------------------------------------
+    # CHECK WHETHER MASK IS EMPTY
+    # --------------------------------------------------------
+
+    empty = is_empty_mask(mask_path)
+
+    # Find corresponding chip
+    chip_filename = chip_files.get(mask_name.lower())
+
+    # --------------------------------------------------------
+    # EMPTY MASK → SKIP BOTH
+    # --------------------------------------------------------
+
+    if empty:
+
+        removed += 1
+
+        print(f"[REMOVE] {mask_filename}")
+
+        if chip_filename:
+            print(f"         ↳ Removing chip: {chip_filename}")
+        else:
+            print(f"         ↳ WARNING: Corresponding chip not found")
+
+        continue
+
+    # --------------------------------------------------------
+    # VALID MASK → COPY BOTH
+    # --------------------------------------------------------
+
+    kept += 1
+
+    # Copy mask
+    shutil.copy2(
+        mask_path,
+        os.path.join(MASKS_NEW_DIR, mask_filename)
+    )
+
+    # Copy corresponding chip
+    if chip_filename:
+
+        chip_path = os.path.join(CHIPS_DIR, chip_filename)
+
+        shutil.copy2(
+            chip_path,
+            os.path.join(CHIPS_NEW_DIR, chip_filename)
+        )
+
+    else:
+
+        missing_chips += 1
+
+        print(f"[WARNING] No chip found for mask: {mask_filename}")
+
+    print(f"[KEEP]    {mask_filename}")
+
+
+# ============================================================
+# SUMMARY
+# ============================================================
+
+print("\n==========================================")
+print("          CLEANING COMPLETED")
+print("==========================================")
+
+print(f"Total masks checked : {total_masks}")
+print(f"Valid masks kept    : {kept}")
+print(f"Empty masks removed : {removed}")
+print(f"Missing chips       : {missing_chips}")
+
+print("\nNew folders:")
+
+print(f"Chips : {CHIPS_NEW_DIR}")
+print(f"Masks : {MASKS_NEW_DIR}")
+
+print("\n==========================================")
