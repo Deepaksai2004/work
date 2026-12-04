@@ -1,0 +1,140 @@
+
+import os
+import rasterio
+import numpy as np
+import geopandas as gpd
+
+from PIL import Image
+from rasterio.features import shapes
+from shapely.geometry import shape
+from shapely.ops import unary_union
+
+# --------------------------------------------------
+# INPUT FILE PAIRS
+# --------------------------------------------------
+
+tile_mask_pairs = [
+    (r"D:\Downloads\Data1.tif", r"D:\Downloads\image_2_mask.png"),
+    (r"D:\Downloads\data2.tif", r"D:\Downloads\image_4_mask.png"),
+    (r"D:\Downloads\data3.tif", r"D:\Downloads\image_77_mask.png"),
+    (r"D:\Downloads\data4.tif", r"D:\Downloads\image_6_mask.png"),
+    (r"D:\Downloads\Data5.tif", r"D:\Downloads\image_7_mask.png"),
+    (r"D:\Downloads\Data6.tif", r"D:\Downloads\image_78_mask.png"),
+    (r"D:\Downloads\data7.tif", r"D:\Downloads\image_79_mask.png"),
+    (r"D:\Downloads\data8.tif", r"D:\Downloads\image_80_mask.png"),
+    (r"D:\Downloads\data9.tif", r"D:\Downloads\image_81_mask.png"),
+    (r"D:\Downloads\data10 (1).tif", r"D:\Downloads\image_82_mask.png"),
+    (r"D:\Downloads\data11_1.tif", r"D:\Downloads\image_10_mask.png"),
+    (r"D:\Downloads\data11_2.tif", r"D:\Downloads\image_9_mask.png"),
+]
+
+output_file = r"D:\Downloads\combined_masks.geojson"
+
+# --------------------------------------------------
+# PROCESSING
+# --------------------------------------------------
+
+all_geometries = []
+
+for tif_path, mask_path in tile_mask_pairs:
+
+    print(f"\nProcessing: {os.path.basename(tif_path)}")
+
+    if not os.path.exists(tif_path):
+        print("TIFF not found. Skipping.")
+        continue
+
+    if not os.path.exists(mask_path):
+        print("Mask not found. Skipping.")
+        continue
+
+    # Read TIFF georeferencing information
+    with rasterio.open(tif_path) as src:
+
+        transform = src.transform
+        source_crs = src.crs
+
+        if source_crs is None:
+            print("TIFF has no CRS. Skipping.")
+            continue
+
+        tif_height = src.height
+        tif_width = src.width
+
+        # Read PNG mask
+        mask = np.array(Image.open(mask_path))
+
+        # Convert RGB/RGBA mask to single channel
+        if mask.ndim == 3:
+            mask = mask[:, :, 0]
+
+        # Check dimensions
+        if mask.shape != (tif_height, tif_width):
+            print(
+                f"Dimension mismatch: TIFF {tif_width}x{tif_height}, "
+                f"Mask {mask.shape[1]}x{mask.shape[0]}"
+            )
+            print("Resizing mask to match TIFF dimensions.")
+
+            mask_img = Image.fromarray(mask)
+            mask_img = mask_img.resize(
+                (tif_width, tif_height),
+                Image.Resampling.NEAREST
+            )
+            mask = np.array(mask_img)
+
+        # Binary mask: non-zero pixels are objects
+        binary_mask = (mask > 0).astype(np.uint8)
+
+        # Extract polygons using TIFF geotransform
+        results = shapes(
+            binary_mask,
+            mask=binary_mask == 1,
+            transform=transform
+        )
+
+        count = 0
+
+        for geom, value in results:
+
+            if value == 1:
+
+                polygon = shape(geom)
+
+                if polygon.is_valid and not polygon.is_empty:
+                    all_geometries.append({
+                        "geometry": polygon,
+                        "source": os.path.basename(tif_path)
+                    })
+                    count += 1
+
+        print(f"Extracted polygons: {count}")
+
+# --------------------------------------------------
+# MERGE ALL POLYGONS
+# --------------------------------------------------
+
+if not all_geometries:
+    raise ValueError("No polygons extracted. Check input masks.")
+
+gdf = gpd.GeoDataFrame(
+    all_geometries,
+    geometry="geometry",
+    crs=source_crs
+)
+
+# Reproject to WGS84
+gdf = gdf.to_crs(epsg=4326)
+
+# Save single GeoJSON
+gdf.to_file(
+    output_file,
+    driver="GeoJSON"
+)
+
+print("\n--------------------------------")
+print("PROCESSING COMPLETED")
+print("--------------------------------")
+print(f"Total polygons: {len(gdf)}")
+print(f"Output CRS: EPSG:4326")
+print(f"Output file: {output_file}")
